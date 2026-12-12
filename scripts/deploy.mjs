@@ -48,12 +48,29 @@ console.log(
   ),
 );
 
+const quote = await client.estimateTransactionFees({ rotations: [5n] });
+const feeValue = BigInt(quote.feeValue ?? quote.fee ?? 0);
+const maxFeeGen = Number(process.env.GENLAYER_MAX_FEE_GEN || '0.25');
+const maxFee = BigInt(Math.round(maxFeeGen * 1e18));
+console.log(
+  JSON.stringify(
+    { feeQuoteGen: Number(feeValue) / 1e18, maxFeeGen },
+    null,
+    2,
+  ),
+);
+if (feeValue > maxFee) {
+  console.error('Fee quote exceeds cap; refusing to deploy.');
+  process.exit(1);
+}
+
 const hash = await client.deployContract({
   account,
   code,
   args: [],
   leaderOnly: false,
   consensusMaxRotations: 5,
+  fees: quote,
 });
 console.log('Deploy transaction: ' + hash);
 

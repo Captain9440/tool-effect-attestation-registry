@@ -45,9 +45,23 @@ specification, a deployment script, and off-chain tests covering verdict
 derivation, classification normalization, the equivalence rule, and input
 validation.
 
-## Links to fill in before submitting
+## Links
 
-- Repository: <public GitHub URL>
-- Deployed contract (Studionet/testnet): <address + explorer URL>
-- Deployment transaction: <tx hash / explorer URL>
-- Example attestation transaction: <tx hash / explorer URL>
+- Repository: https://github.com/Captain9440/tool-effect-attestation-registry
+- Deployed contract (GenLayer Studionet, chain 61999):
+  `0x8dA2C5f081EC06Be6b6C076EF7Fa5444105B12d6`
+- Deployment transaction:
+  `0x9370c7c41780dbc181270c8f2538c9e625d78080adc0cfaf1191be4714e83ba9`
+- Example registration transaction:
+  `0x3eb809381b7b6207c3ac3b3a7581a7563f3629d935592369dbcf0dd0ddc16ce2`
+- Example attestation transaction:
+  `0xa574cba34df63f40b175e759a7ebb816a1ae09f68e40f5e987fa37c4e31b903d`
+
+Live proof: the example read-only weather tool was registered as tool 1
+with declared `READ_ONLY` / `PUBLIC` / `NONE` against its public spec in
+the repository, then attested through validator consensus. The stored
+check records verdict **VERIFIED**, observed `READ_ONLY` / `PUBLIC` /
+`NONE`, mismatch mask 0, confidence 97, and
+`is_safe_for(1, "READ_ONLY", "PUBLIC", "NONE")` returns `true`.
+Off-chain tests pass 32/32 and `genvm-lint check` passes lint and
+validation (10 methods: 4 view, 6 write).

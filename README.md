@@ -105,19 +105,23 @@ evidence; the contract reads the first 64 KB and prompts on the first
 ## Example
 
 `examples/example_tool_spec.md` is a small read-only public-data tool spec.
-Once this repository is public, register it against the raw GitHub URL:
+Register it against the raw GitHub URL:
 
 ```text
 register_tool(
-  "Example Weather Lookup",
-  "https://raw.githubusercontent.com/<owner>/<repo>/main/examples/example_tool_spec.md",
+  "Public Weather Lookup",
+  "https://raw.githubusercontent.com/Captain9440/tool-effect-attestation-registry/main/examples/example_tool_spec.md",
   "READ_ONLY",
   "PUBLIC",
   "NONE"
 )
-attest_tool(1)        # expected: VERIFIED
-is_safe_for(1, "READ_ONLY", "PUBLIC", "NONE")   # expected: true
+attest_tool(1)        # VERIFIED on Studionet, confidence 97
+is_safe_for(1, "READ_ONLY", "PUBLIC", "NONE")   # true
 ```
+
+`scripts/example_flow.mjs` runs this whole flow against a deployed
+registry and prints the resulting tool record, check history entry, and
+safety-gate result.
 
 A deliberately understated registration of the same spec — or a spec that
 documents a `POST /messages/send` endpoint while declaring `READ_ONLY` —
@@ -151,9 +155,23 @@ deployment script is in `scripts/deploy.mjs`; it reads the deployer key from
 the `GENLAYER_PRIVATE_KEY` environment variable and never prints it.
 
 ```bash
-npm install genlayer-js
+npm install
 GENLAYER_PRIVATE_KEY=0x... node scripts/deploy.mjs
 ```
+
+### Live Studionet deployment
+
+- Contract: `0x8dA2C5f081EC06Be6b6C076EF7Fa5444105B12d6`
+- Deployment transaction:
+  `0x9370c7c41780dbc181270c8f2538c9e625d78080adc0cfaf1191be4714e83ba9`
+- Example registration transaction:
+  `0x3eb809381b7b6207c3ac3b3a7581a7563f3629d935592369dbcf0dd0ddc16ce2`
+- Example attestation transaction:
+  `0xa574cba34df63f40b175e759a7ebb816a1ae09f68e40f5e987fa37c4e31b903d`
+- Live result: tool 1 (`Public Weather Lookup`) attested **VERIFIED**
+  with observed `READ_ONLY` / `PUBLIC` / `NONE`, mismatch mask 0,
+  confidence 97, and `is_safe_for(1, "READ_ONLY", "PUBLIC", "NONE")`
+  returning `true`.
 
 ## Reuse ideas
 
