@@ -1,0 +1,1 @@
+{"dependencies":{"genlayer-js":"^2.0.0-rc.3"},"description":"GenLayer Intelligent Contract primitive for consensus-checked agent tool side-effect profiles","name":"tool-effect-attestation-registry","private":true,"scripts":{"deploy":"node scripts/deploy.mjs","test":"python3 -m pytest tests -q"},"type":"module","version":"1.0.0"}
