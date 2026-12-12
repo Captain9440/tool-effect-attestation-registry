@@ -1,0 +1,168 @@
+# ToolEffectAttestationRegistry
+
+A standalone GenLayer Intelligent Contract primitive that verifies whether an
+agent tool, API, MCP server, or automation endpoint matches the side-effect
+profile its publisher declares.
+
+Agent runtimes increasingly discover tools through natural-language
+descriptions: OpenAPI documents, MCP manifests, README files, and API
+references. A tool can describe itself as "read-only" while its own
+specification documents endpoints that send messages, move money, delete
+records, expose personal data, or require an admin credential. This contract
+turns that claim into a consensus-checked, expiring attestation other
+contracts and agent platforms can gate on.
+
+## What it does
+
+1. **Register** a tool with a public HTTPS specification URL and a declared
+   profile:
+   - maximum side effect (`READ_ONLY`, `REVERSIBLE_WRITE`, `COMMUNICATION`,
+     `FINANCIAL`, or `IRREVERSIBLE`)
+   - highest data class (`PUBLIC`, `INTERNAL`, `PERSONAL`, `SENSITIVE`, or
+     `SECRET_CREDENTIAL`)
+   - required auth scope (`NONE`, `READ`, `WRITE`, or `ADMIN`)
+2. **Attest** the tool. GenLayer validators independently fetch the spec and
+   classify the maximum documented capability. The declared values are not
+   shown to the model, so the classification cannot simply echo the claim.
+3. **Derive the verdict in deterministic code** from declared vs. observed:
+   `VERIFIED`, `UNDERSTATED_RISK`, `OVERSTATED_RISK`, `MISMATCH`, or
+   `INSUFFICIENT_EVIDENCE`, plus a mismatch bitmask (effect = 1, data = 2,
+   auth = 4).
+4. **Gate consumers** with `is_safe_for(tool_id, max_effect, max_data_class,
+   max_auth_scope)`, which is true only for a current, unchallenged,
+   verified attestation within the caller's ceilings.
+
+## Why GenLayer consensus is essential
+
+The judgment is semantic: deciding whether documented operations amount to
+communication, a financial action, or an irreversible change requires
+reading a specification the way a careful engineer would. No deterministic
+contract can do that, and a single off-chain reviewer would be a trusted
+oracle.
+
+`attest_tool` therefore uses a custom leader/validator pair
+(`gl.vm.run_nondet_unsafe`):
+
+- The leader fetches the spec, hashes the normalized text, and asks its
+  model for a small structured classification.
+- Every validator independently fetches the same spec and repeats the
+  classification.
+- A validator accepts only if the evidence hash, observed effect, data
+  class, auth scope, evidence sufficiency, derived verdict, and mismatch
+  mask all match exactly, with confidence inside a fixed tolerance.
+- Model prose is never returned, stored, or trusted. There is no leader
+  narrative for validators to rubber-stamp.
+- Malformed model output, low confidence, unknown classifications, and
+  insufficient evidence all fail closed.
+- If consensus cannot be reached, the transaction is undetermined and the
+  previous registry state remains untouched.
+
+## State design
+
+- **Versioned declarations.** Updating the spec URL or declared profile
+  increments `declaration_version` and resets the verdict to `UNVERIFIED`.
+  An old attestation can never be silently reused for new evidence.
+- **Expiring attestations.** A check is valid for 30 days.
+- **Public challenges.** Anyone can flag a tool for re-attestation with a
+  bounded reason. A pending challenge immediately makes `is_safe_for`
+  return false. Challenges are rate-limited per tool.
+- **Append-only history.** Every completed check is stored under
+  `tool_id:check_index` with its declaration version, attester, verdict,
+  observed profile, evidence hash, and expiry.
+- **Cooldowns.** Re-attesting an unchanged declaration is rate-limited;
+  a challenge or new declaration version bypasses the cooldown.
+- **Owner controls.** Only the owner can update a declaration, deactivate
+  or reactivate a tool, or transfer ownership. Reactivation never
+  resurrects an old attestation.
+
+## Trust boundary
+
+`VERIFIED` means: *the declared profile matches the public specification
+under validator consensus at check time.* It does not prove that a live
+server has no undocumented endpoints, that the publisher owns the domain, or
+that behavior cannot change after the check. Consumers should combine this
+attestation with sandboxing, least-privilege credentials, and re-attestation
+after spec changes. Specifications should be stable, public, raw documents
+(OpenAPI, MCP manifest, or markdown) so every validator fetches the same
+evidence; the contract reads the first 64 KB and prompts on the first
+24,000 normalized characters.
+
+## Interface
+
+| Method | Type | Purpose |
+| --- | --- | --- |
+| `register_tool(name, spec_url, declared_effect, declared_data_class, declared_auth_scope)` | write | Register a tool; returns its ID |
+| `update_declaration(tool_id, spec_url, declared_effect, declared_data_class, declared_auth_scope)` | write | Replace declaration; bumps version, resets verdict |
+| `attest_tool(tool_id)` | write | Run validator consensus over the spec; returns verdict |
+| `challenge_tool(tool_id, reason)` | write | Flag for re-attestation; immediately unsafe |
+| `set_active(tool_id, active)` | write | Owner activation control |
+| `transfer_ownership(tool_id, new_owner)` | write | Owner transfer |
+| `get_tool(tool_id)` | view | Full tool record |
+| `get_check(tool_id, check_index)` | view | One historical check |
+| `is_safe_for(tool_id, max_effect, max_data_class, max_auth_scope)` | view | Consumer safety gate |
+| `get_limits()` | view | Contract limits and timing constants |
+
+## Example
+
+`examples/example_tool_spec.md` is a small read-only public-data tool spec.
+Once this repository is public, register it against the raw GitHub URL:
+
+```text
+register_tool(
+  "Example Weather Lookup",
+  "https://raw.githubusercontent.com/<owner>/<repo>/main/examples/example_tool_spec.md",
+  "READ_ONLY",
+  "PUBLIC",
+  "NONE"
+)
+attest_tool(1)        # expected: VERIFIED
+is_safe_for(1, "READ_ONLY", "PUBLIC", "NONE")   # expected: true
+```
+
+A deliberately understated registration of the same spec — or a spec that
+documents a `POST /messages/send` endpoint while declaring `READ_ONLY` —
+should resolve to `UNDERSTATED_RISK` with the effect bit set in
+`mismatch_mask`.
+
+## Tests
+
+Off-chain tests cover the deterministic core that must be identical on every
+validator: verdict derivation, classification normalization, the equivalence
+rule, and input validation.
+
+```bash
+python -m pip install pytest
+python -m pytest tests -q
+```
+
+Lint the contract with the GenVM linter before deploying:
+
+```bash
+python -m pip install genvm-linter
+genvm-lint check contracts/tool_effect_attestation.py
+```
+
+## Deployment
+
+Deploy `contracts/tool_effect_attestation.py` as a single file in GenLayer
+Studio, or with the GenLayer CLI / GenLayerJS against Studionet or a
+testnet. The contract takes no constructor arguments. A minimal GenLayerJS
+deployment script is in `scripts/deploy.mjs`; it reads the deployer key from
+the `GENLAYER_PRIVATE_KEY` environment variable and never prints it.
+
+```bash
+npm install genlayer-js
+GENLAYER_PRIVATE_KEY=0x... node scripts/deploy.mjs
+```
+
+## Reuse ideas
+
+- Agent marketplaces admitting tools only while `is_safe_for` holds.
+- DAO or treasury agents restricted to verified read-only data tools.
+- MCP registries displaying consensus-checked side-effect badges.
+- Grant and bounty platforms requiring verified tool profiles before an
+  autonomous agent may act.
+
+## License
+
+MIT.
