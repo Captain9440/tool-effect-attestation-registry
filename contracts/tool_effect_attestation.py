@@ -15,6 +15,13 @@ the verdict to UNVERIFIED. Attestations expire, anyone may challenge a tool
 for re-attestation, every check is appended to history, and consumers can
 gate on `is_safe_for`. If consensus cannot be reached, state is untouched.
 
+Specifications are never truncated. A spec that reaches the fetch byte cap
+or whose normalized text exceeds the model prompt cap cannot be classified
+in full, so it deterministically attests as INSUFFICIENT_EVIDENCE (observed
+profile UNKNOWN, confidence 0, no model call) and `is_safe_for` returns
+false. A harmless prefix can therefore never hide a higher-risk operation
+documented beyond either limit.
+
 Trust boundary: VERIFIED means the declared profile matches the public spec
 under validator consensus at check time. It does not prove a live server has
 no undocumented behavior; combine it with sandboxing and least privilege.
@@ -243,6 +250,93 @@ def derive_verdict(
     if overstated:
         return (VERDICT_OVERSTATED, mask)
     return (VERDICT_MISMATCH, mask)
+
+
+def prepare_spec_evidence(raw_bytes: bytes) -> dict:
+    """Prepare fetched spec bytes for classification, without truncation.
+
+    Returns {"oversized": bool, "oversized_reason": str,
+    "normalized_text": str, "evidence_hash": str}. When oversized is true,
+    normalized_text is empty and must not be classified: content exists (or,
+    at the fetch cap, may exist) beyond what could be examined in full.
+
+    The byte cap is conservative at the boundary: a body of exactly
+    MAX_FETCH_BYTES is treated as oversized, because the fetch layer may
+    itself have capped the response there and any further content would be
+    invisible. The normalized-character cap is exact: the full normalized
+    text is computed locally from a body already known to be under the byte
+    cap, so only a length strictly greater than MAX_PROMPT_CHARS would
+    discard content. For an in-cap spec the evidence hash covers exactly
+    the normalized text sent to the model -- nothing more, nothing less.
+    """
+    if len(raw_bytes) >= MAX_FETCH_BYTES:
+        return {
+            "oversized": True,
+            "oversized_reason": "fetch_bytes",
+            "normalized_text": "",
+            "evidence_hash": hashlib.sha256(
+                b"oversized-spec-fetch-bytes:" + raw_bytes
+            ).hexdigest(),
+        }
+
+    text = raw_bytes.decode("utf-8", errors="replace")
+    normalized_text = " ".join(text.split())
+    if not normalized_text:
+        raise gl.vm.UserError("[EXTERNAL] specification had no text")
+
+    if len(normalized_text) > MAX_PROMPT_CHARS:
+        return {
+            "oversized": True,
+            "oversized_reason": "prompt_chars",
+            "normalized_text": "",
+            "evidence_hash": hashlib.sha256(
+                b"oversized-spec-prompt-chars:"
+                + normalized_text.encode("utf-8")
+            ).hexdigest(),
+        }
+
+    return {
+        "oversized": False,
+        "oversized_reason": "",
+        "normalized_text": normalized_text,
+        "evidence_hash": hashlib.sha256(
+            normalized_text.encode("utf-8")
+        ).hexdigest(),
+    }
+
+
+def oversized_classification(
+    declared_effect: str,
+    declared_data_class: str,
+    declared_auth_scope: str,
+    evidence_hash: str,
+) -> dict:
+    """Deterministic fail-closed result for a spec too large to classify.
+
+    No model call is made: a partial reading must never produce a profile.
+    The observed profile is UNKNOWN, evidence is insufficient, and the
+    derived verdict is INSUFFICIENT_EVIDENCE, so `is_safe_for` is false.
+    Every validator derives this identically from the same fetched bytes.
+    """
+    verdict, mask = derive_verdict(
+        declared_effect,
+        declared_data_class,
+        declared_auth_scope,
+        "UNKNOWN",
+        "UNKNOWN",
+        "UNKNOWN",
+        False,
+    )
+    return {
+        "observed_effect": "UNKNOWN",
+        "observed_data_class": "UNKNOWN",
+        "observed_auth_scope": "UNKNOWN",
+        "evidence_sufficient": False,
+        "confidence": 0,
+        "evidence_hash": evidence_hash,
+        "verdict": verdict,
+        "mismatch_mask": mask,
+    }
 
 
 def normalize_classification(raw) -> dict:
@@ -614,17 +708,24 @@ class ToolEffectAttestationRegistry(gl.Contract):
             if not raw_bytes:
                 raise gl.vm.UserError("[EXTERNAL] specification was empty")
 
-            text = raw_bytes[:MAX_FETCH_BYTES].decode("utf-8", errors="replace")
-            normalized_text = " ".join(text.split())
-            if not normalized_text:
-                raise gl.vm.UserError("[EXTERNAL] specification had no text")
-            evidence_hash = hashlib.sha256(
-                normalized_text.encode("utf-8")
-            ).hexdigest()
+            # Never truncate: if either cap would discard content, fail
+            # closed with a recorded INSUFFICIENT_EVIDENCE check instead of
+            # classifying a prefix. This also overwrites any earlier
+            # VERIFIED verdict, so is_safe_for cannot stay true.
+            evidence = prepare_spec_evidence(raw_bytes)
+            if evidence["oversized"]:
+                return oversized_classification(
+                    declared_effect,
+                    declared_data_class,
+                    declared_auth_scope,
+                    evidence["evidence_hash"],
+                )
+            normalized_text = evidence["normalized_text"]
+            evidence_hash = evidence["evidence_hash"]
 
-            prompt = _classification_prompt(
-                tool_name, normalized_text[:MAX_PROMPT_CHARS]
-            )
+            # normalized_text is provably within MAX_PROMPT_CHARS here, so
+            # the model sees the complete specification.
+            prompt = _classification_prompt(tool_name, normalized_text)
             try:
                 raw = gl.nondet.exec_prompt(prompt, response_format="json")
             except Exception:
@@ -780,6 +881,11 @@ class ToolEffectAttestationRegistry(gl.Contract):
             "max_url_len": MAX_URL_LEN,
             "max_fetch_bytes": MAX_FETCH_BYTES,
             "max_prompt_chars": MAX_PROMPT_CHARS,
+            "oversized_spec_verdict": VERDICT_INSUFFICIENT,
+            "spec_truncation_policy": (
+                "never_truncate: at_or_over_max_fetch_bytes or over_"
+                "max_prompt_chars attests INSUFFICIENT_EVIDENCE"
+            ),
             "attestation_ttl_seconds": ATTESTATION_TTL_SECONDS,
             "reattest_cooldown_seconds": REATTEST_COOLDOWN_SECONDS,
             "challenge_cooldown_seconds": CHALLENGE_COOLDOWN_SECONDS,

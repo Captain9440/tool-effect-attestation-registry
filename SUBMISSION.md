@@ -45,23 +45,47 @@ specification, a deployment script, and off-chain tests covering verdict
 derivation, classification normalization, the equivalence rule, and input
 validation.
 
+## Truncation fix (reviewer feedback, 2026-12-13)
+
+Specifications are never truncated before classification. A fetched spec
+of 65,536 bytes or more, or normalized text longer than 24,000
+characters, is not sent to the model at all: `attest_tool`
+deterministically records an `INSUFFICIENT_EVIDENCE` check (observed
+profile `UNKNOWN`, confidence 0), overwriting any earlier verdict, so
+`is_safe_for` returns `false`. The byte cap is conservative at the
+boundary (exactly 65,536 bytes is oversized, since the fetch layer may
+itself cap there); the character cap is exact, as the full normalized
+text is computed locally. A harmless read-only prefix therefore cannot
+hide a financial or irreversible operation documented beyond either
+limit. Regression tests cover both caps and boundaries, the
+hidden-operation case, overwriting a previous `VERIFIED` verdict, and
+the unchanged small-spec happy path; `examples/oversized_spec.md` is a
+hosted fixture of the attack shape. The contract was redeployed to
+Studionet with matching source (see Links).
+
 ## Links
 
 - Repository: https://github.com/Captain9440/tool-effect-attestation-registry
 - Deployed contract (GenLayer Studionet, chain 61999):
-  `0x8dA2C5f081EC06Be6b6C076EF7Fa5444105B12d6`
+  `0xC2A6dC0F957659eAD3C7F0A7e27774167334070E`
+- Explorer:
+  https://explorer-studio.genlayer.com/address/0xC2A6dC0F957659eAD3C7F0A7e27774167334070E
 - Deployment transaction:
-  `0x9370c7c41780dbc181270c8f2538c9e625d78080adc0cfaf1191be4714e83ba9`
+  `0x3641b69133e775913311fac4356a110b398456c52c6daa91885e00292fea0a69`
 - Example registration transaction:
-  `0x3eb809381b7b6207c3ac3b3a7581a7563f3629d935592369dbcf0dd0ddc16ce2`
+  `0x3e220070cbfc2f69a03a1c66ced2bab4cb0dc255d4cd1637190b96d7093c1563`
 - Example attestation transaction:
-  `0xa574cba34df63f40b175e759a7ebb816a1ae09f68e40f5e987fa37c4e31b903d`
+  `0x09ba279a8d04789746746bd89a3c5daf1caa836d1e06c5048f833e1503b473a6`
+- Previous deployment (superseded):
+  `0x8dA2C5f081EC06Be6b6C076EF7Fa5444105B12d6`
 
 Live proof: the example read-only weather tool was registered as tool 1
 with declared `READ_ONLY` / `PUBLIC` / `NONE` against its public spec in
 the repository, then attested through validator consensus. The stored
 check records verdict **VERIFIED**, observed `READ_ONLY` / `PUBLIC` /
-`NONE`, mismatch mask 0, confidence 97, and
+`NONE`, mismatch mask 0, confidence 100, and
 `is_safe_for(1, "READ_ONLY", "PUBLIC", "NONE")` returns `true`.
-Off-chain tests pass 32/32 and `genvm-lint check` passes lint and
-validation (10 methods: 4 view, 6 write).
+`get_limits()` reports `oversized_spec_verdict: INSUFFICIENT_EVIDENCE`
+and the never-truncate policy. Off-chain tests pass 42/42 and
+`genvm-lint check` passes lint and validation (10 methods: 4 view,
+6 write).
