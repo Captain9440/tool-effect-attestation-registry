@@ -89,3 +89,15 @@ check records verdict **VERIFIED**, observed `READ_ONLY` / `PUBLIC` /
 and the never-truncate policy. Off-chain tests pass 42/42 and
 `genvm-lint check` passes lint and validation (10 methods: 4 view,
 6 write).
+
+Oversized-spec live proof: `examples/oversized_spec.md` (26,075 bytes,
+26,070 normalized characters; a harmless read-only prefix with
+`POST /payments/charge` and irreversible `DELETE /account` documented
+beyond normalized character 24,000) was registered as tool 2 declared
+`READ_ONLY` / `PUBLIC` / `NONE` (registration
+`0xb88d35a6201d99a3dd243d7258aa472d602f766323782a62c18a7b192950955e`)
+and attested (attestation
+`0xb232e79adba5ab44ed15c74cacaf620e24550f32d80b5675c0d9c1b8e1e0fdb3`).
+The stored check records verdict **INSUFFICIENT_EVIDENCE**, observed
+`UNKNOWN` / `UNKNOWN` / `UNKNOWN`, confidence 0, mismatch mask 7, and
+`is_safe_for(2, "READ_ONLY", "PUBLIC", "NONE")` returns `false`.

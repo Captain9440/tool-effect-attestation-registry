@@ -204,7 +204,16 @@ Current deployment (with the never-truncate specification-size fix):
   never-truncate `spec_truncation_policy`.
 - Oversized-spec regression fixture: `examples/oversized_spec.md`
   (26,075 bytes, 26,070 normalized characters, financial/irreversible
-  operations documented beyond normalized character 24,000).
+  operations documented beyond normalized character 24,000). Registered
+  live as tool 2 (`Harmless Lookup`, declared `READ_ONLY` / `PUBLIC` /
+  `NONE`): registration transaction
+  `0xb88d35a6201d99a3dd243d7258aa472d602f766323782a62c18a7b192950955e`,
+  attestation transaction
+  `0xb232e79adba5ab44ed15c74cacaf620e24550f32d80b5675c0d9c1b8e1e0fdb3`.
+  Live result: verdict **INSUFFICIENT_EVIDENCE**, observed
+  `UNKNOWN` / `UNKNOWN` / `UNKNOWN`, confidence 0, mismatch mask 7, and
+  `is_safe_for(2, "READ_ONLY", "PUBLIC", "NONE")` returning `false` —
+  the harmless prefix did not receive a safe read-only attestation.
 
 Previous deployment (superseded; silently truncated oversized specs):
 `0x8dA2C5f081EC06Be6b6C076EF7Fa5444105B12d6`, deployment transaction
